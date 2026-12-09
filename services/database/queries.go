@@ -51,6 +51,7 @@ func GetAllPaginated[T any](objs *[]T, values map[string]any, page int, pageSize
 
 // SearchQuery builds the paginated query GetAllPaginated runs, and is the
 // entry point for the applications refining it with the GORM API.
+// objs is just used for the type
 func SearchQuery[T any](objs *[]T, values map[string]any, page int, pageSize int) (*gorm.DB, error) {
 	db, err := providers.GetDB()
 	if err != nil {
@@ -231,6 +232,9 @@ func getOneByExact(db *gorm.DB, obj any, values map[string]any) error {
 			return fmt.Errorf("upsert match column %q requires an exact value", column)
 		}
 		if _, ok := value.(AndOperator); ok {
+			return fmt.Errorf("upsert match column %q requires an exact value", column)
+		}
+		if _, ok := value.(CaseOperator); ok {
 			return fmt.Errorf("upsert match column %q requires an exact value", column)
 		}
 		if _, ok := value.(clause.Expression); ok {

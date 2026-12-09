@@ -120,6 +120,7 @@ Une page ou une taille inférieure à 1 désactive la pagination.
 - <code>database.Like("text")</code> produit une recherche <code>LIKE %text%</code> ;
 - <code>database.Or(value)</code> place le filtre dans un groupe d’alternatives, combiné avec <code>AND</code> aux filtres ordinaires ;
 - <code>database.And(value)</code> rend explicite cette conjonction : le filtre reste hors du groupe <code>Or</code>, comme une valeur ordinaire ;
+- <code>database.ToLower(value)</code> et <code>database.ToUpper(value)</code> comparent sans tenir compte de la casse, en appliquant <code>LOWER</code>/<code>UPPER</code> à la colonne et aux valeurs. L’ordre d’emboîtement est <code>Or</code>/<code>And</code> → <code>ToLower</code>/<code>ToUpper</code> → <code>Like</code>, par exemple <code>database.Or(database.ToLower(database.Like("alb")))</code> ;
 - la clé spéciale <code>orderBy</code> accepte un <code>database.OrderBy(colonne, direction)</code> ou une slice de <code>database.Ordering</code>, avec <code>database.Ascending</code> ou <code>database.Descending</code> comme direction.
 
 Les noms de colonnes et de relations sont validés contre le schéma GORM. Les

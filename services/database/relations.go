@@ -42,7 +42,7 @@ func buildQuery(db *gorm.DB, model any, values map[string]any) (*gorm.DB, error)
 		if err != nil {
 			return nil, err
 		}
-		expression, alternative, err := filterExpression(column, value)
+		expression, alternative, err := filterExpression(query.Statement, column, value)
 		if err != nil {
 			return nil, fmt.Errorf("filter %q: %w", key, err)
 		}
@@ -308,22 +308,58 @@ func upsertRelation(tx *gorm.DB, writer DataWriter, resource interfaces.Resource
 	return writer.Update(resource)
 }
 
-func filterExpression(column clause.Column, value any) (clause.Expression, bool, error) {
+func filterExpression(stmt *gorm.Statement, column clause.Column, value any) (clause.Expression, bool, error) {
 	value, alternative, err := unwrapCombinator(value)
 	if err != nil {
 		return nil, false, err
 	}
 
+	wrap, err := unwrapCaseFunction(stmt, &column, &value)
+	if err != nil {
+		return nil, false, err
+	}
+
 	if operator, ok := value.(LikeOperator); ok {
-		return clause.Like{Column: column, Value: "%" + operator.value + "%"}, alternative, nil
+		return clause.Like{Column: column, Value: wrap("%" + operator.value + "%")}, alternative, nil
 	}
 	if _, ok := value.(clause.Expression); ok {
 		return nil, false, errors.New("raw GORM expressions are not filter values")
 	}
 	if isSliceOrArray(value) {
-		return clause.IN{Column: column, Values: sliceValues(value)}, alternative, nil
+		values := sliceValues(value)
+		for i := range values {
+			values[i] = wrap(values[i])
+		}
+		return clause.IN{Column: column, Values: values}, alternative, nil
 	}
-	return clause.Eq{Column: column, Value: value}, alternative, nil
+	return clause.Eq{Column: column, Value: wrap(value)}, alternative, nil
+}
+
+func unwrapCaseFunction(stmt *gorm.Statement, column *clause.Column, value *any) (func(any) any, error) {
+	operator, ok := (*value).(CaseOperator)
+	if !ok {
+		return func(v any) any { return v }, nil
+	}
+	var name string
+	switch operator.function {
+	case lowerFunction:
+		name = "LOWER"
+	case upperFunction:
+		name = "UPPER"
+	default:
+		return nil, fmt.Errorf("invalid case function %d", operator.function)
+	}
+	switch operator.value.(type) {
+	case OrOperator, AndOperator:
+		return nil, errors.New("Or and And must wrap ToLower/ToUpper, not the reverse")
+	case CaseOperator:
+		return nil, errors.New("nested ToLower and ToUpper operators are invalid")
+	}
+
+	*value = operator.value
+	// A raw column is written as is: the quoting is done here, by the dialect.
+	*column = clause.Column{Name: name + "(" + stmt.Quote(*column) + ")", Raw: true}
+	return func(v any) any { return clause.Expr{SQL: name + "(?)", Vars: []any{v}} }, nil
 }
 
 func unwrapCombinator(value any) (any, bool, error) {

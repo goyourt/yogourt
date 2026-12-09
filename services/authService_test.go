@@ -10,7 +10,9 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/goyourt/yogourt/authorization"
 	"github.com/goyourt/yogourt/interfaces"
+	"github.com/goyourt/yogourt/services/providers"
 	"gorm.io/gorm"
 )
 
@@ -97,5 +99,32 @@ func TestRespondUserLookupFailureDatabaseOutage(t *testing.T) {
 
 	if w.Code != http.StatusServiceUnavailable {
 		t.Errorf("database outage must get 503, got %d", w.Code)
+	}
+}
+
+// subjectUser carries a public id so the attached subject can be checked.
+type subjectUser struct {
+	interfaces.Base
+	publicId string
+}
+
+func (u *subjectUser) GetPublicId() string { return u.publicId }
+
+// SetAuthenticatedUser is the entry point of the non-JWT authentications: it
+// must leave the request in the same state as a successful Authenticate.
+func TestSetAuthenticatedUserSetsCurrentUserAndSubject(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+	user := &subjectUser{publicId: "service-account"}
+
+	SetAuthenticatedUser(c, user)
+
+	if got := providers.GetCurrentUser(c); got != user {
+		t.Fatalf("expected the user as current user, got %v", got)
+	}
+	subject, ok := authorization.SubjectFromContext(c.Request.Context())
+	if !ok || subject.ID != "service-account" {
+		t.Fatalf("expected subject service-account, got %v (%v)", subject, ok)
 	}
 }

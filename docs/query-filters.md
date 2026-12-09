@@ -32,6 +32,50 @@ L’exemple correspond donc à :
 tenant_id = ? AND (name LIKE ? OR email LIKE ?)
 ```
 
+### Comparaison insensible à la casse
+
+`database.ToLower(value)` et `database.ToUpper(value)` appliquent `LOWER` ou
+`UPPER` des deux côtés de la comparaison : sur la colonne et sur chaque valeur
+liée. Ils acceptent un littéral, une slice ou un `Like` :
+
+```go
+filters := map[string]any{
+	"email":      database.ToLower("Alice@Example.test"),
+	"name":       database.Or(database.ToLower(database.Like(search))),
+	"tags.label": database.ToUpper([]string{"go", "sql"}),
+}
+```
+
+```text
+LOWER(email) = LOWER(?)
+LOWER(name) LIKE LOWER(?)              -- ? vaut %search%
+UPPER(Tags.label) IN (UPPER(?),UPPER(?))
+```
+
+Pour `Like`, les `%` sont ajoutés avant l’application de la fonction.
+`LOWER(colonne)` empêche en général l’usage d’un index ordinaire sur la
+colonne : pour un filtre fréquent, prévoir un index sur l’expression
+(`LOWER(colonne)`) ou une collation insensible à la casse.
+
+### Ordre des opérateurs
+
+Les opérateurs s’emboîtent toujours dans le même ordre, du plus extérieur au
+plus intérieur, et chaque niveau est facultatif :
+
+```text
+Or / And  →  ToLower / ToUpper  →  Like  →  valeur
+```
+
+| Écriture | Résultat |
+|---|---|
+| `Or(ToLower(Like("ali")))` | valide |
+| `And(ToUpper("Alice"))` | valide |
+| `ToLower([]string{"a", "b"})` | valide |
+| `ToLower(Or("ali"))` | erreur : `Or`/`And` doivent entourer `ToLower`/`ToUpper` |
+| `ToLower(ToUpper("ali"))` | erreur : une seule fonction de casse |
+| `Or(And("ali"))` | erreur : `Or` et `And` ne s’imbriquent pas |
+| `Like(ToLower("ali"))` | ne compile pas : `Like` n’accepte qu’une `string` |
+
 L’ordre d’itération d’une map ne change pas cette portée. Les expressions GORM
 brutes ne sont pas acceptées comme valeurs de filtre.
 
@@ -44,4 +88,5 @@ n’est pas acceptée.
 la colonne est validée sur le modèle et la valeur `string` utilise toujours une
 égalité liée. `DataWriter.Upsert` exige au moins une colonne de correspondance
 du modèle avec une valeur scalaire et littérale ; les relations, slices,
-opérateurs de recherche et expressions GORM y sont refusés.
+opérateurs de recherche (`Like`, `Or`, `And`, `ToLower`, `ToUpper`) et
+expressions GORM y sont refusés.

@@ -98,6 +98,58 @@ func TestBuildQueryKeepsExplicitAndOutsideAlternatives(t *testing.T) {
 	}
 }
 
+func TestBuildQueryAppliesCaseFunctionToColumnAndValues(t *testing.T) {
+	for name, tc := range map[string]struct {
+		value any
+		sql   string
+		vars  []any
+	}{
+		"literal":  {ToLower("Alice"), "LOWER(`query_filter_records`.`name`) = LOWER(?)", []any{"Alice"}},
+		"like":     {ToUpper(Like("ali")), "UPPER(`query_filter_records`.`name`) LIKE UPPER(?)", []any{"%ali%"}},
+		"slice":    {ToLower([]string{"A", "B"}), "LOWER(`query_filter_records`.`name`) IN (LOWER(?),LOWER(?))", []any{"A", "B"}},
+		"in or":    {Or(ToLower(Like("ali"))), "LOWER(`query_filter_records`.`name`) LIKE LOWER(?)", []any{"%ali%"}},
+		"in and":   {And(ToUpper("Alice")), "UPPER(`query_filter_records`.`name`) = UPPER(?)", []any{"Alice"}},
+		"no-op in": {ToLower([]string{}), "LOWER(`query_filter_records`.`name`) IN (NULL)", nil},
+	} {
+		query, err := buildQuery(dryDB(t), &queryFilterRecord{}, map[string]any{"name": tc.value})
+		if err != nil {
+			t.Fatalf("%s: build query: %v", name, err)
+		}
+		statement, sql := renderedQuery(t, query)
+		if !strings.Contains(sql, tc.sql) {
+			t.Fatalf("%s: expected %s, got %s", name, tc.sql, sql)
+		}
+		if len(statement.Vars) != len(tc.vars) {
+			t.Fatalf("%s: expected vars %#v, got %#v", name, tc.vars, statement.Vars)
+		}
+		for i := range tc.vars {
+			if statement.Vars[i] != tc.vars[i] {
+				t.Fatalf("%s: expected vars %#v, got %#v", name, tc.vars, statement.Vars)
+			}
+		}
+	}
+
+	query, err := buildQuery(dryDB(t), &joinedPost{}, map[string]any{"tags.label": ToLower(Like("go"))})
+	if err != nil {
+		t.Fatalf("relation column: build query: %v", err)
+	}
+	if _, sql := renderedQuery(t, query); !strings.Contains(sql, "LOWER(`Tags`.`label`) LIKE LOWER(?)") {
+		t.Fatalf("relation column must be wrapped with its join alias: %s", sql)
+	}
+
+	for name, value := range map[string]any{
+		"or in lower":    ToLower(Or("alice")),
+		"and in upper":   ToUpper(And("alice")),
+		"nested case":    ToLower(ToUpper("alice")),
+		"raw expression": ToLower(gorm.Expr("CURRENT_USER")),
+		"invalid":        CaseOperator{value: "alice"},
+	} {
+		if _, err := buildQuery(dryDB(t), &queryFilterRecord{}, map[string]any{"name": value}); err == nil {
+			t.Fatalf("%s must be rejected", name)
+		}
+	}
+}
+
 func TestBuildQueryRejectsUnknownAndRawFilterExpressions(t *testing.T) {
 	if _, err := buildQuery(dryDB(t), &queryFilterRecord{}, map[string]any{"missing": "value"}); err == nil {
 		t.Fatal("unknown model column must be rejected")
