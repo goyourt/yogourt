@@ -32,6 +32,34 @@ func And(value any) AndOperator {
 	return AndOperator{value: value}
 }
 
+// caseFunction is a SQL function applied to both sides of a comparison.
+type caseFunction uint8
+
+const (
+	lowerFunction caseFunction = iota + 1
+	upperFunction
+)
+
+// CaseOperator compares the column and the value after passing both
+// through LOWER or UPPER. It can only be constructed through ToLower and
+// ToUpper.
+type CaseOperator struct {
+	function caseFunction
+	value    any
+}
+
+// ToLower compares LOWER(column) with LOWER(value). Value may be a literal, a
+// slice (IN), or a value returned by Like. It can itself be wrapped by Or/And.
+func ToLower(value any) CaseOperator {
+	return CaseOperator{function: lowerFunction, value: value}
+}
+
+// ToUpper compares UPPER(column) with UPPER(value). Value may be a literal, a
+// slice (IN), or a value returned by Like. It can itself be wrapped by Or/And.
+func ToUpper(value any) CaseOperator {
+	return CaseOperator{function: upperFunction, value: value}
+}
+
 // Direction is an allowed SQL ordering direction.
 type Direction uint8
 
