@@ -45,6 +45,10 @@ func Authenticate(c *gin.Context, currentUser interfaces.Resource) {
 		return
 	}
 
+	SetAuthenticatedUser(c, currentUser)
+}
+
+func SetAuthenticatedUser(c *gin.Context, currentUser interfaces.Resource) {
 	setCurrentUser(c, currentUser)
 	attachAuthorizationSubject(c, currentUser)
 }
